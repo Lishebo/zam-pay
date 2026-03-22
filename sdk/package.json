@@ -1,0 +1,16 @@
+{
+  "name": "zampay-sdk",
+  "version": "1.0.0",
+  "description": "ZamPay SDK — Integrate Zambian mobile money payments (MTN, Airtel, Zamtel) into your application",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": ["zambia", "mobile-money", "mtn", "airtel", "zamtel", "payment-gateway", "zampay"],
+  "license": "MIT",
+  "devDependencies": {
+    "typescript": "^5.4.0"
+  }
+}
