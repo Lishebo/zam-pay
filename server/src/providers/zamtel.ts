@@ -6,7 +6,7 @@
 // ============================================
 
 import axios, { AxiosInstance } from 'axios';
-import { PaymentProvider, isOutcomeUnknown } from './base';
+import { PaymentProvider, isOutcomeUnknown, readCode } from './base';
 import {
   CallbackReference,
   PaymentRequest,
@@ -92,8 +92,8 @@ export class ZamtelProvider extends PaymentProvider {
 
       const data = response.data;
       // A reply without a code is not a rejection: the outcome is unknown.
-      const code = data.ResponseCode;
-      const rejected = code != null && code !== '0';
+      const code = readCode(data.ResponseCode);
+      const rejected = code !== undefined && code !== '0';
 
       logger.info('Zamtel payment initiated', {
         conversationId,
@@ -158,14 +158,15 @@ export class ZamtelProvider extends PaymentProvider {
       );
 
       const data = response.data;
-      const status = this.mapZamtelStatus(data.ResponseCode, data.TransactionStatus);
+      const code = readCode(data.ResponseCode);
+      const status = this.mapZamtelStatus(code, data.TransactionStatus);
 
       return {
         providerTransactionId,
         status,
         rawResponse: data,
         ...(status === 'FAILED' && {
-          errorCode: data.ResponseCode,
+          errorCode: code,
           errorMessage: data.ResponseDescription,
         }),
       };

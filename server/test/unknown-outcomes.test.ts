@@ -203,3 +203,51 @@ test('a timed-out token request is FAILED, because no charge was sent', async ()
   }
   assert.equal(charges.length, 0);
 });
+
+test('an Airtel server error inside a successful HTTP reply stays unfinished', async () => {
+  for (const code of ['500', '503', '408', 500]) {
+    await prisma.transaction.deleteMany();
+    onCharge = http(200, { status: { code, message: 'Internal error' } });
+    const payment = await pay('airtel');
+    assert.equal(payment.status, 'PENDING', String(code));
+    assert.equal(payment.errorCode, undefined, String(code));
+  }
+});
+
+test('result codes sent as numbers are read like text', async () => {
+  const replies: [Provider, unknown, unknown][] = [
+    ['airtel', { status: { code: 200 } }, { status: { code: 400, message: 'Rejected' } }],
+    ['zamtel', { ResponseCode: 0 }, { ResponseCode: 1, ResponseDescription: 'Rejected' }],
+  ];
+  for (const [provider, accepted, rejected] of replies) {
+    await prisma.transaction.deleteMany();
+    onCharge = http(200, accepted);
+    const payment = await pay(provider);
+    assert.equal(payment.status, 'PENDING', provider);
+    assert.ok(payment.providerTransactionId, provider);
+
+    await prisma.transaction.deleteMany();
+    onCharge = http(200, rejected);
+    const failed = await pay(provider);
+    assert.equal(failed.status, 'FAILED', provider);
+    assert.equal(typeof failed.errorCode, 'string', provider);
+  }
+});
+
+test('a status check reads result codes sent as numbers', async () => {
+  const { transactionId } = await pay('zamtel');
+  onStatus = http(200, { ResponseCode: 0, TransactionStatus: 'Completed' });
+  assert.equal((await service.getTransactionStatus(transactionId)).status, 'SUCCESSFUL');
+
+  const replies: [Provider, unknown][] = [
+    ['zamtel', { ResponseCode: 1, TransactionStatus: 'Failed' }],
+    ['airtel', { status: { code: 200 }, data: { transaction: { status: 'TF' } } }],
+  ];
+  for (const [provider, reply] of replies) {
+    await prisma.transaction.deleteMany();
+    onCharge = noResponse('ECONNABORTED');
+    const pending = await pay(provider);
+    onStatus = http(200, reply);
+    assert.equal((await service.getTransactionStatus(pending.transactionId)).status, 'FAILED', provider);
+  }
+});

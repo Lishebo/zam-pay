@@ -14,10 +14,18 @@ const NEVER_CONNECTED = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'];
 export function isOutcomeUnknown(error: any): boolean {
   const httpStatus = error.response?.status;
   if (httpStatus === undefined) return !NEVER_CONNECTED.includes(error.code);
+  return !isRejection(httpStatus);
+}
 
+/** Whether an HTTP status clearly says that nothing was charged. */
+export function isRejection(httpStatus: number): boolean {
   // 408: the provider timed out. 409: it already has a charge with this ID.
-  const rejected = httpStatus >= 400 && httpStatus < 500 && ![408, 409].includes(httpStatus);
-  return !rejected;
+  return httpStatus >= 400 && httpStatus < 500 && ![408, 409].includes(httpStatus);
+}
+
+/** Providers may send a result code as text or as a number. */
+export function readCode(code: unknown): string | undefined {
+  return code === undefined || code === null ? undefined : String(code);
 }
 
 export abstract class PaymentProvider {

@@ -4,7 +4,7 @@
 // ============================================
 
 import axios, { AxiosInstance } from 'axios';
-import { PaymentProvider, isOutcomeUnknown } from './base';
+import { PaymentProvider, isOutcomeUnknown, isRejection, readCode } from './base';
 import {
   CallbackReference,
   PaymentRequest,
@@ -101,9 +101,11 @@ export class AirtelProvider extends PaymentProvider {
       );
 
       const data = response.data;
-      // A reply without a code is not a rejection: the outcome is unknown.
-      const code = data.status?.code;
-      const rejected = code != null && code !== '200';
+      // The code is an HTTP status. Like a reply without one, a server error
+      // is not a rejection: the outcome is unknown.
+      const code = readCode(data.status?.code);
+      const rejected =
+        code !== undefined && code !== '200' && (isNaN(Number(code)) || isRejection(Number(code)));
 
       logger.info('Airtel payment initiated', {
         transactionId,
@@ -168,7 +170,7 @@ export class AirtelProvider extends PaymentProvider {
         status,
         rawResponse: data,
         ...(status === 'FAILED' && {
-          errorCode: data.status?.code,
+          errorCode: readCode(data.status?.code),
           errorMessage: data.status?.message,
         }),
       };
