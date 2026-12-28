@@ -25,6 +25,8 @@ model Transaction {
   updatedAt           DateTime @updatedAt
   completedAt         DateTime?
 
+  // One payment per merchant reference. This is what prevents double charging.
+  @@unique([merchantApiKey, externalId])
   @@index([providerTxId])
   @@index([status])
   @@index([externalId])

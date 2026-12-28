@@ -1,20 +1,36 @@
 # ZamPay
 
-A production-ready Zambian mobile money payment gateway that integrates **MTN Mobile Money**, **Airtel Money**, and **Zamtel Kwacha** into a single unified API.
+An early-stage Zambian mobile money payment gateway that aims to put **MTN Mobile Money**, **Airtel Money**, and **Zamtel Kwacha** behind a single API.
 
-Built with a Node.js/Express backend, React frontend, and an SDK for easy merchant integration.
+It has a Node.js/Express backend, a React checkout page, and a TypeScript SDK for merchants.
+
+> **Status: early stage. Do not use this with real money yet.** The provider integrations have not been verified against live provider APIs, and there is no merchant account system. See [Known Limitations](#known-limitations).
 
 ---
 
 ## Features
 
-- **Real Provider APIs** — Connects to MTN MoMo Collection API, Airtel Money Collection API, and Zamtel Kwacha Pay Bill API using their official sandbox and production endpoints
-- **Unified Payment Interface** — One API to initiate payments across all three providers, with automatic phone number-based provider detection
-- **USSD Push Payments** — Sends a payment prompt directly to the customer's phone; they confirm with their PIN
-- **Transaction Lifecycle** — Full status tracking from initiation through pending, success, or failure, with webhook support
-- **Professional Checkout UI** — Clean, responsive React payment form with provider selection, amount entry, confirmation, real-time polling, and receipts
-- **Merchant SDK** — NPM-publishable library with HMAC-signed requests for server-to-server integration
-- **Security** — API key authentication, HMAC signature verification, rate limiting, Zod input validation, Helmet headers
+- **Provider integrations** — Code for the MTN MoMo Collection API, Airtel Money Collection API, and Zamtel Kwacha. Zamtel also has a simulation mode that needs no credentials
+- **Single payment API** — One request format for all three providers; the caller chooses the provider
+- **USSD push payments** — Asks the provider to prompt the customer, who confirms with their PIN
+- **Duplicate protection** — Each merchant reference can be charged only once, enforced by a database constraint
+- **Status tracking** — Payment status is stored and refreshed from the provider when you request it
+- **Checkout page** — A React demo with provider selection, amount entry, confirmation, status polling, and a receipt
+- **Basic API protection** — API key check, rate limiting on payment endpoints, Zod input validation, Helmet headers
+
+---
+
+## Known Limitations
+
+- **Webhooks are not authenticated.** The server does not trust the status in a callback; it asks the provider before updating a payment. Callback handling has only been tested with mocked providers
+- **Request signatures are not checked.** The SDK sends an HMAC signature, but the server does not verify it
+- **One merchant only.** The merchant key comes from environment variables; there are no merchant accounts
+- **The checkout page contains the API key.** Anyone who opens the page can read it, so treat it as a demo
+- **A provider timeout is recorded as `FAILED`,** even though the provider may still have received the request. Check with the provider before charging again under a new reference
+- **Phone numbers are not checked against the chosen provider**
+- **The SDK does not compile yet.** Its Node.js type definitions are missing, and it is not published to npm
+- **The health endpoint returns fixed values** for provider status
+- **`zam-pay-qr.jsx` is a visual mock-up.** Its QR codes are not scannable and its payments are simulated
 
 ---
 
@@ -28,8 +44,9 @@ zam-pay/
 │   │   ├── services/        # Payment lifecycle orchestration
 │   │   ├── routes/          # REST endpoints
 │   │   ├── middleware/      # Auth, rate limiting, error handling
-│   │   └── utils/           # Phone normalization, HMAC, UUID
-│   └── prisma/              # Database schema (SQLite dev / PostgreSQL prod)
+│   │   └── utils/           # Phone normalization, HMAC, UUID, errors
+│   ├── test/                # Automated tests (providers mocked)
+│   └── prisma/              # Database schema (SQLite)
 │
 ├── client/                  # React payment form (Vite + TypeScript)
 │   └── src/
@@ -38,7 +55,7 @@ zam-pay/
 │       └── api/             # Backend API client
 │
 └── sdk/                     # Merchant integration SDK
-    └── src/index.ts         # ZamPay class with HMAC signing
+    └── src/index.ts         # ZamPay class
 ```
 
 ---
@@ -100,7 +117,7 @@ cd ../client && npm install
 cp .env.example server/.env
 ```
 
-Edit `server/.env` with your provider credentials. For development, the defaults work with Zamtel in simulation mode.
+Edit `server/.env` with your provider credentials. For development, the defaults work with Zamtel in simulation mode. MTN and Airtel need your own sandbox credentials.
 
 ### 3. Set up the database
 
@@ -108,6 +125,8 @@ Edit `server/.env` with your provider credentials. For development, the defaults
 cd server
 npx prisma db push
 ```
+
+If you already have a database from an earlier version, Prisma will ask you to add `--accept-data-loss` because of the new unique constraint on merchant and reference. Back up first. The command fails if the table already contains duplicate references, so resolve those before retrying.
 
 ### 4. Start the gateway
 
@@ -120,6 +139,14 @@ cd client && npm run dev
 ```
 
 The API runs on `http://localhost:3001` and the frontend on `http://localhost:5173`.
+
+### 5. Run the tests
+
+```bash
+cd server && npm test
+```
+
+The tests cover phone number normalisation, provider detection, duplicate payments, and forged webhooks. They use mocked providers and a temporary SQLite database, and never call provider APIs.
 
 ---
 
@@ -162,25 +189,35 @@ POST /api/v1/payments/initiate
 }
 ```
 
+**Duplicate requests:** `externalId` identifies the payment and can be charged once per merchant.
+
+- Repeating a request with the same `externalId`, amount, phone number, and provider returns the original payment without charging again, even if that payment failed
+- Reusing an `externalId` with a different amount, phone number, or provider returns `409` with the code `DUPLICATE_REFERENCE`
+- To try again after a failed payment, use a new `externalId`
+
+References are tied to the merchant API key, so changing the key starts a new set of references.
+
 ### Check Status
 
 ```
 GET /api/v1/payments/:transactionId/status
 ```
 
-Returns the same response shape. The server automatically polls the provider for the latest status when the transaction is still pending.
+Returns the same response shape. If the payment is still pending, the server asks the provider for the latest status first.
 
 **Transaction statuses:** `INITIATED` → `PENDING` → `SUCCESSFUL` | `FAILED` | `CANCELLED` | `TIMEOUT`
 
 ### Webhooks
 
 ```
-POST /api/v1/webhooks/mtn
+POST /api/v1/webhooks/mtn      (PUT is also accepted)
 POST /api/v1/webhooks/airtel
 POST /api/v1/webhooks/zamtel
 ```
 
-Provider callbacks are received here and automatically update the transaction in the database. Always returns `200` to acknowledge receipt.
+A callback prompts the server to ask the provider for the payment's real status, which it then saves. The status in the callback itself is ignored, and a finished payment is never changed.
+
+The endpoints return `200` for any known provider, even if processing fails, and are limited to 120 requests per minute per IP address. If a callback is missed, checking the payment status also asks the provider.
 
 ### Health Check
 
@@ -192,7 +229,7 @@ GET /api/v1/health
 
 ## SDK Usage
 
-For server-to-server integration from your own Node.js application:
+The SDK is not published to npm and does not compile yet (see [Known Limitations](#known-limitations)). This is the intended usage:
 
 ```typescript
 import { ZamPay } from 'zampay-sdk';
@@ -233,9 +270,9 @@ if (result.status === 'SUCCESSFUL') {
 
 ## Phone Number Handling
 
-The gateway automatically normalizes Zambian phone numbers and detects the provider:
+The gateway converts Zambian phone numbers to one format. The code can also detect the provider from the prefix, but the API does not use this yet, so `provider` is required in every request:
 
-| Input | Normalized | Provider |
+| Input | Normalized | Detected provider |
 |-------|-----------|----------|
 | `0961234567` | `260961234567` | MTN |
 | `+260971234567` | `260971234567` | Airtel |
@@ -272,7 +309,7 @@ ZAMTEL_BASE_URL=
 ZAMTEL_SIMULATE=true         # Set to false when you have real credentials
 
 # Application
-DATABASE_URL=file:./dev.db   # SQLite for dev, PostgreSQL URL for prod
+DATABASE_URL=file:./dev.db   # SQLite
 API_PORT=3001
 CORS_ORIGIN=http://localhost:5173
 
@@ -283,26 +320,28 @@ MERCHANT_API_SECRET=zps_test_secret_key_change_in_production
 
 ---
 
-## Going to Production
+## Before Production
 
-1. **Get provider credentials** — Register with MTN and Airtel developer portals, contact Zamtel commercial team
-2. **Switch to PostgreSQL** — Change `DATABASE_URL` to a PostgreSQL connection string, update `provider` in `prisma/schema.prisma` to `postgresql`
-3. **Set up webhooks** — Point provider callbacks to your public URL (`https://yourdomain.com/api/v1/webhooks/:provider`)
-4. **Generate merchant keys** — Replace test API key and secret with strong random values
-5. **Set `ZAMTEL_SIMULATE=false`** — Once you have Zamtel credentials
-6. **Deploy** — The server is a standard Node.js app; deploy to any cloud provider
+This project is not ready for production. At a minimum, it still needs:
+
+1. Webhook authentication, where the provider supports it
+2. Testing against each provider's sandbox, then its live API
+3. Safe handling of provider timeouts, where the outcome of a charge is unknown
+4. Merchant accounts with their own keys, and server-side signature checks
+5. A checkout flow that does not expose the merchant API key
+6. A production database with migrations (only SQLite is configured today)
 
 ---
 
 ## Tech Stack
 
-- **Backend:** Node.js, Express, TypeScript, Prisma, SQLite/PostgreSQL
+- **Backend:** Node.js, Express, TypeScript, Prisma, SQLite
 - **Frontend:** React, Vite, TypeScript
-- **Security:** Helmet, CORS, express-rate-limit, Zod validation, HMAC-SHA256 signing
-- **Logging:** Winston with structured JSON output
+- **Security:** Helmet, CORS, express-rate-limit, Zod validation
+- **Logging:** Winston, plain-text console output
 
 ---
 
 ## License
 
-MIT
+[MIT](LICENSE)

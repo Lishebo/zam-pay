@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { logger } from '../config/logger';
 import { ZodError } from 'zod';
+import { DuplicateReferenceError } from '../utils/errors';
 
 export function errorHandler(
   err: Error,
@@ -24,6 +25,14 @@ export function errorHandler(
           message: e.message,
         })),
       },
+    });
+    return;
+  }
+
+  if (err instanceof DuplicateReferenceError) {
+    res.status(409).json({
+      success: false,
+      error: { code: 'DUPLICATE_REFERENCE', message: err.message },
     });
     return;
   }

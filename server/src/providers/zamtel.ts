@@ -7,7 +7,12 @@
 
 import axios, { AxiosInstance } from 'axios';
 import { PaymentProvider } from './base';
-import { PaymentRequest, ProviderPaymentResult, TransactionStatus } from '../types/payment';
+import {
+  CallbackReference,
+  PaymentRequest,
+  ProviderPaymentResult,
+  TransactionStatus,
+} from '../types/payment';
 import { normalizePhone, validatePhoneForProvider } from '../utils/phone';
 import { generateUUID } from '../utils/crypto';
 import { config } from '../config';
@@ -163,17 +168,10 @@ export class ZamtelProvider extends PaymentProvider {
     }
   }
 
-  async handleCallback(
-    payload: any,
-    _headers: Record<string, string>
-  ): Promise<{ providerTransactionId: string; status: TransactionStatus; rawPayload: unknown }> {
-    const providerTransactionId = payload.ConversationId || payload.TransactionId;
-    const status = this.mapZamtelStatus(payload.ResponseCode, payload.TransactionStatus);
-
+  parseCallback(payload: any): CallbackReference {
     return {
-      providerTransactionId,
-      status,
-      rawPayload: payload,
+      field: 'providerTxId',
+      value: payload?.ConversationId || payload?.TransactionId,
     };
   }
 

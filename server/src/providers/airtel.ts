@@ -5,7 +5,12 @@
 
 import axios, { AxiosInstance } from 'axios';
 import { PaymentProvider } from './base';
-import { PaymentRequest, ProviderPaymentResult, TransactionStatus } from '../types/payment';
+import {
+  CallbackReference,
+  PaymentRequest,
+  ProviderPaymentResult,
+  TransactionStatus,
+} from '../types/payment';
 import { normalizePhone, toLocalNumber, validatePhoneForProvider } from '../utils/phone';
 import { generateUUID } from '../utils/crypto';
 import { config } from '../config';
@@ -166,19 +171,9 @@ export class AirtelProvider extends PaymentProvider {
     }
   }
 
-  async handleCallback(
-    payload: any,
-    _headers: Record<string, string>
-  ): Promise<{ providerTransactionId: string; status: TransactionStatus; rawPayload: unknown }> {
-    const transaction = payload.transaction || payload;
-    const providerTransactionId = transaction.id || transaction.airtel_money_id;
-    const status = this.mapAirtelStatus(transaction.status_code || transaction.status);
-
-    return {
-      providerTransactionId,
-      status,
-      rawPayload: payload,
-    };
+  parseCallback(payload: any): CallbackReference {
+    const transaction = payload?.transaction || payload;
+    return { field: 'providerTxId', value: transaction?.id };
   }
 
   validatePhone(phone: string): boolean {

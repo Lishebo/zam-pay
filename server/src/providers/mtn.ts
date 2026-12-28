@@ -5,7 +5,12 @@
 
 import axios, { AxiosInstance } from 'axios';
 import { PaymentProvider } from './base';
-import { PaymentRequest, ProviderPaymentResult, TransactionStatus } from '../types/payment';
+import {
+  CallbackReference,
+  PaymentRequest,
+  ProviderPaymentResult,
+  TransactionStatus,
+} from '../types/payment';
 import { normalizePhone, validatePhoneForProvider } from '../utils/phone';
 import { generateUUID } from '../utils/crypto';
 import { config } from '../config';
@@ -185,19 +190,9 @@ export class MTNProvider extends PaymentProvider {
     }
   }
 
-  async handleCallback(
-    payload: any,
-    _headers: Record<string, string>
-  ): Promise<{ providerTransactionId: string; status: TransactionStatus; rawPayload: unknown }> {
-    // MTN sends the reference ID and status in the callback body
-    const providerTransactionId = payload.externalId || payload.referenceId;
-    const status = this.mapMTNStatus(payload.status);
-
-    return {
-      providerTransactionId,
-      status,
-      rawPayload: payload,
-    };
+  parseCallback(payload: any): CallbackReference {
+    // externalId is the merchant's reference that we sent to MTN
+    return { field: 'externalId', value: payload?.externalId };
   }
 
   validatePhone(phone: string): boolean {
