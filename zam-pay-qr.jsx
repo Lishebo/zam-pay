@@ -321,12 +321,6 @@ export default function ZamPayQR() {
               textAlign: "center", marginTop: 40, paddingBottom: 32,
               animation: "fadeUp 0.5s ease 0.7s both",
             }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, marginBottom: 8 }}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="#00A651" stroke="none">
-                  <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15l-5-5 1.41-1.41L11 14.17l7.59-7.59L20 8l-9 9z" />
-                </svg>
-                <span style={{ color: "#64748B", fontSize: 13 }}>256-bit encrypted • Secure transactions</span>
-              </div>
               <div style={{ color: "#3D4F63", fontSize: 12 }}>Powered by ZamPay QR Gateway v1.0</div>
             </div>
           </div>
@@ -440,10 +434,6 @@ export default function ZamPayQR() {
             >
               Generate QR Code →
             </button>
-
-            <div style={{ textAlign: "center", marginTop: 16, color: "#94A3B8", fontSize: 12 }}>
-              🔒 Your payment details are encrypted end-to-end
-            </div>
           </div>
         )}
 
