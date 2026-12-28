@@ -57,9 +57,9 @@ const createPayment = (provider: Provider, status: TransactionStatus = 'PENDING'
     },
   });
 
-const sendCallback = (provider: string, body: unknown) =>
+const sendCallback = (provider: string, body: unknown, method = 'POST') =>
   fetch(`${baseUrl}/webhooks/${provider}`, {
-    method: 'POST',
+    method,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
@@ -124,6 +124,15 @@ for (const provider of providers) {
     assert.deepEqual(checkStatus.mock.calls[0].arguments, [PROVIDER_REF]);
   });
 }
+
+test('PUT callbacks are accepted for MTN only', async () => {
+  actualStatus = 'SUCCESSFUL';
+  await createPayment('mtn');
+
+  assert.equal((await sendCallback('airtel', successCallback.airtel, 'PUT')).status, 404);
+  assert.equal((await sendCallback('mtn', successCallback.mtn, 'PUT')).status, 200);
+  assert.equal(await storedStatus(), 'SUCCESSFUL');
+});
 
 test('callbacks with a missing or non-text ID match nothing', async () => {
   actualStatus = 'SUCCESSFUL';

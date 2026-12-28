@@ -22,7 +22,7 @@ It has a Node.js/Express backend, a React checkout page, and a TypeScript SDK fo
 
 ## Known Limitations
 
-- **Webhooks are not authenticated.** The server does not trust the status in a callback; it asks the provider before updating a payment. Callback handling has only been tested with mocked providers, and only `POST` is accepted, although MTN may send `PUT`
+- **Webhooks are not authenticated.** The server does not trust the status in a callback; it asks the provider before updating a payment. Callback handling has only been tested with mocked providers
 - **Request signatures are not checked.** The SDK sends an HMAC signature, but the server does not verify it
 - **One merchant only.** The merchant key comes from environment variables; there are no merchant accounts
 - **The checkout page contains the API key.** Anyone who opens the page can read it, so treat it as a demo
@@ -210,7 +210,7 @@ Returns the same response shape. If the payment is still pending, the server ask
 ### Webhooks
 
 ```
-POST /api/v1/webhooks/mtn
+POST /api/v1/webhooks/mtn      (PUT is also accepted)
 POST /api/v1/webhooks/airtel
 POST /api/v1/webhooks/zamtel
 ```
