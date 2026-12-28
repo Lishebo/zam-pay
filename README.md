@@ -28,6 +28,7 @@ It has a Node.js/Express backend, a React checkout page, and a TypeScript SDK fo
 - **The checkout page contains the API key.** Anyone who opens the page can read it, so treat it as a demo
 - **Some provider timeouts may never resolve by themselves.** If a charge request times out or its connection drops, the payment stays `PENDING` until a status check or webhook settles it, because the customer may have been charged. It stays `PENDING` if the provider never received the request. Confirm with the provider before charging again under a new reference
 - **Looking up a timed-out Zamtel payment is unconfirmed.** The lookup uses the ID we sent, but Zamtel can reply with a different one, and it has no public documentation to check against. The Airtel lookup also uses our ID and has not been tested against its API
+- **The checkout page waits for an unresolved payment.** It will not send another payment until the earlier one is settled. It forgets the earlier one when the browser tab is closed
 - **A server crash during a charge request** leaves the payment `INITIATED` without a provider ID, so it cannot be looked up
 - **Phone numbers are not checked against the chosen provider**
 - **The SDK does not compile yet.** Its Node.js type definitions are missing, and it is not published to npm
@@ -148,7 +149,7 @@ The API runs on `http://localhost:3001` and the frontend on `http://localhost:51
 cd server && npm test
 ```
 
-The tests cover phone number normalisation, provider detection, duplicate payments, forged webhooks, and unknown payment outcomes. They use mocked providers and a temporary SQLite database, and never call provider APIs.
+The tests cover phone number normalisation, provider detection, duplicate payments, forged webhooks, unknown payment outcomes, and retries on the checkout page. They use mocked providers and a temporary SQLite database, and never call provider APIs.
 
 ---
 

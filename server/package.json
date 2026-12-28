@@ -6,7 +6,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "test": "tsx --test test/phone.test.ts test/duplicate-payments.test.ts test/webhooks.test.ts test/unknown-outcomes.test.ts",
+    "test": "tsx --test test/phone.test.ts test/duplicate-payments.test.ts test/webhooks.test.ts test/unknown-outcomes.test.ts test/checkout.test.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:push": "prisma db push"
