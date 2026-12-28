@@ -340,18 +340,6 @@ const styles = {
     fontWeight: 600,
     margin: '0 auto 20px',
   }) as React.CSSProperties,
-
-  // Secure badge
-  secureBadge: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: '6px',
-    fontSize: '12px',
-    color: '#94A3B8',
-    marginTop: '20px',
-    padding: '12px 0 0',
-  } as React.CSSProperties,
 };
 
 // ---- CSS Keyframes (injected once) ----
@@ -401,9 +389,6 @@ function ProviderSelector({ onSelect }: { onSelect: (p: Provider) => void }) {
             </div>
           );
         })}
-      </div>
-      <div style={styles.secureBadge}>
-        🔒 256-bit encrypted &bull; PCI DSS Compliant
       </div>
     </div>
   );
@@ -562,10 +547,6 @@ function ConfirmScreen({
       <button style={styles.secondaryBtn} onClick={onBack}>
         ← Edit details
       </button>
-
-      <div style={styles.secureBadge}>
-        🔒 Your payment is secured with end-to-end encryption
-      </div>
     </div>
   );
 }
@@ -724,7 +705,7 @@ export default function App() {
   };
 
   const stageSubtitle: Record<PaymentStage, string> = {
-    'select-provider': 'Secure mobile money payments',
+    'select-provider': 'Mobile money payments',
     'enter-details': 'Enter your payment information',
     'confirm': 'Review and confirm your payment',
     'processing': 'Please wait...',
