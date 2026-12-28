@@ -18,6 +18,8 @@ import { logger } from '../config/logger';
 
 const prisma = new PrismaClient();
 
+const UNFINISHED: string[] = ['INITIATED', 'PENDING'];
+
 export class PaymentService {
   /**
    * Initiate a new payment.
@@ -152,80 +154,86 @@ export class PaymentService {
       throw new Error(`Transaction not found: ${transactionId}`);
     }
 
-    // If still pending, check with provider for latest status
-    if (transaction.status === 'PENDING' || transaction.status === 'INITIATED') {
-      if (transaction.providerTxId) {
-        try {
-          const provider = getProvider(transaction.provider as Provider);
-          const result = await provider.checkStatus(transaction.providerTxId);
-
-          if (result.status !== transaction.status) {
-            const updated = await prisma.transaction.update({
-              where: { id: transactionId },
-              data: {
-                status: result.status,
-                errorCode: result.errorCode,
-                errorMessage: result.errorMessage,
-                ...(result.status === 'SUCCESSFUL' || result.status === 'FAILED'
-                  ? { completedAt: new Date() }
-                  : {}),
-              },
-            });
-            return this.toPaymentResponse(updated);
-          }
-        } catch (error) {
-          logger.warn('Failed to check provider status', {
-            transactionId,
-            error: (error as Error).message,
-          });
-        }
-      }
+    try {
+      return this.toPaymentResponse(await this.refreshFromProvider(transaction));
+    } catch (error) {
+      logger.warn('Failed to check provider status', {
+        transactionId,
+        error: (error as Error).message,
+      });
+      return this.toPaymentResponse(transaction);
     }
-
-    return this.toPaymentResponse(transaction);
   }
 
   /**
-   * Handle incoming webhook from provider
+   * Handle an incoming provider callback.
+   *
+   * Callbacks are not authenticated, so one is only a prompt to ask the
+   * provider for the real status. Nothing it claims is trusted.
    */
-  async handleWebhook(
-    providerId: Provider,
-    payload: unknown,
-    headers: Record<string, string>
-  ): Promise<void> {
-    const provider = getProvider(providerId);
-    const result = await provider.handleCallback(payload, headers);
+  async handleWebhook(providerId: Provider, payload: unknown): Promise<void> {
+    const { field, value } = getProvider(providerId).parseCallback(payload);
 
-    // Find transaction by provider transaction ID
-    const transaction = await prisma.transaction.findFirst({
-      where: { providerTxId: result.providerTransactionId },
-    });
-
-    if (!transaction) {
-      logger.warn('Webhook received for unknown transaction', {
-        provider: providerId,
-        providerTxId: result.providerTransactionId,
-      });
+    // Anything but text must be rejected: Prisma ignores an undefined filter and
+    // treats an object as a query, so either could match unrelated payments.
+    if (typeof value !== 'string' || value === '') {
+      logger.warn('Webhook without a valid payment reference', { provider: providerId });
       return;
     }
 
-    // Update transaction
-    await prisma.transaction.update({
-      where: { id: transaction.id },
+    // Merchants may share an externalId, so there can be more than one match.
+    const transactions = await prisma.transaction.findMany({
+      where: { provider: providerId, [field]: value, status: { in: UNFINISHED } },
+    });
+
+    if (transactions.length === 0) {
+      logger.warn('Webhook matched no unfinished payment', { provider: providerId });
+      return;
+    }
+
+    for (const transaction of transactions) {
+      const updated = await this.refreshFromProvider(transaction, payload);
+      logger.info('Webhook processed', {
+        transactionId: updated.id,
+        provider: providerId,
+        status: updated.status,
+      });
+    }
+  }
+
+  /**
+   * Ask the provider for the status of an unfinished payment and save it.
+   * A payment that has already finished is never changed.
+   */
+  private async refreshFromProvider(
+    transaction: Transaction,
+    callbackPayload?: unknown
+  ): Promise<Transaction> {
+    if (!UNFINISHED.includes(transaction.status) || !transaction.providerTxId) {
+      return transaction;
+    }
+
+    const provider = getProvider(transaction.provider as Provider);
+    const result = await provider.checkStatus(transaction.providerTxId);
+    if (result.status === transaction.status) return transaction;
+
+    // Checking the status again here stops a slow check from overwriting a
+    // payment that finished in the meantime.
+    await prisma.transaction.updateMany({
+      where: { id: transaction.id, status: { in: UNFINISHED } },
       data: {
         status: result.status,
-        callbackPayload: JSON.stringify(result.rawPayload),
+        errorCode: result.errorCode,
+        errorMessage: result.errorMessage,
+        ...(callbackPayload !== undefined
+          ? { callbackPayload: JSON.stringify(callbackPayload) }
+          : {}),
         ...(result.status === 'SUCCESSFUL' || result.status === 'FAILED'
           ? { completedAt: new Date() }
           : {}),
       },
     });
-
-    logger.info('Webhook processed', {
-      transactionId: transaction.id,
-      provider: providerId,
-      newStatus: result.status,
-    });
+    return prisma.transaction.findUniqueOrThrow({ where: { id: transaction.id } });
   }
 
   private toPaymentResponse(tx: any): PaymentResponse {

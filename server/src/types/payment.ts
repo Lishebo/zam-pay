@@ -46,9 +46,11 @@ export interface ProviderPaymentResult {
   errorMessage?: string;
 }
 
-export interface WebhookPayload {
-  provider: Provider;
-  providerTransactionId: string;
-  status: TransactionStatus;
-  rawPayload: unknown;
+/**
+ * Which payment a callback refers to. Callbacks are not authenticated, so any
+ * status they contain is deliberately left out, and these values are untrusted.
+ */
+export interface CallbackReference {
+  field: 'providerTxId' | 'externalId';
+  value: unknown;
 }

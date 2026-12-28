@@ -2,12 +2,25 @@
 // Webhook Routes — Provider Callbacks
 // ============================================
 
-import { Router, Request, Response, NextFunction } from 'express';
+import { Router, Request, Response } from 'express';
+import rateLimit from 'express-rate-limit';
 import { paymentService } from '../services/payment.service';
 import { Provider } from '../types/payment';
 import { logger } from '../config/logger';
 
 const router = Router();
+
+// Callbacks are unauthenticated and can trigger a provider status check.
+// A dropped callback is not lost: the status endpoint also asks the provider.
+router.use(
+  rateLimit({
+    windowMs: 60 * 1000, // 1 minute
+    max: 120,
+    message: { error: 'Too many requests' },
+    standardHeaders: true,
+    legacyHeaders: false,
+  })
+);
 
 /**
  * POST /api/v1/webhooks/:provider
@@ -15,7 +28,7 @@ const router = Router();
  */
 router.post(
   '/:provider',
-  async (req: Request, res: Response, next: NextFunction) => {
+  async (req: Request, res: Response) => {
     try {
       const provider = req.params.provider as Provider;
 
@@ -29,11 +42,7 @@ router.post(
         body: JSON.stringify(req.body).substring(0, 500),
       });
 
-      await paymentService.handleWebhook(
-        provider,
-        req.body,
-        req.headers as Record<string, string>
-      );
+      await paymentService.handleWebhook(provider, req.body);
 
       // Always return 200 to acknowledge receipt
       res.status(200).json({ received: true });

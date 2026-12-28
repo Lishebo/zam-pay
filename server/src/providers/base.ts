@@ -2,7 +2,7 @@
 // Abstract Payment Provider Interface
 // ============================================
 
-import { PaymentRequest, ProviderPaymentResult, Provider, TransactionStatus } from '../types/payment';
+import { CallbackReference, PaymentRequest, ProviderPaymentResult, Provider } from '../types/payment';
 
 export abstract class PaymentProvider {
   abstract readonly id: Provider;
@@ -19,12 +19,9 @@ export abstract class PaymentProvider {
   abstract checkStatus(providerTransactionId: string): Promise<ProviderPaymentResult>;
 
   /**
-   * Process an incoming webhook/callback from the provider
+   * Read which payment an incoming callback refers to
    */
-  abstract handleCallback(
-    payload: unknown,
-    headers: Record<string, string>
-  ): Promise<{ providerTransactionId: string; status: TransactionStatus; rawPayload: unknown }>;
+  abstract parseCallback(payload: unknown): CallbackReference;
 
   /**
    * Validate that a phone number can be used with this provider

@@ -4,7 +4,7 @@ An early-stage Zambian mobile money payment gateway that aims to put **MTN Mobil
 
 It has a Node.js/Express backend, a React checkout page, and a TypeScript SDK for merchants.
 
-> **Status: early stage. Do not use this with real money yet.** The provider integrations have not been verified against live provider APIs, and webhooks are not authenticated. See [Known Limitations](#known-limitations).
+> **Status: early stage. Do not use this with real money yet.** The provider integrations have not been verified against live provider APIs, and there is no merchant account system. See [Known Limitations](#known-limitations).
 
 ---
 
@@ -22,8 +22,7 @@ It has a Node.js/Express backend, a React checkout page, and a TypeScript SDK fo
 
 ## Known Limitations
 
-- **Webhooks are not authenticated.** A forged callback can change a payment's status. Do not expose the webhook endpoints publicly or rely on a status they set
-- **MTN callbacks are not matched to payments.** Use status polling instead
+- **Webhooks are not authenticated.** The server does not trust the status in a callback; it asks the provider before updating a payment. Callback handling has only been tested with mocked providers, and only `POST` is accepted, although MTN may send `PUT`
 - **Request signatures are not checked.** The SDK sends an HMAC signature, but the server does not verify it
 - **One merchant only.** The merchant key comes from environment variables; there are no merchant accounts
 - **The checkout page contains the API key.** Anyone who opens the page can read it, so treat it as a demo
@@ -147,7 +146,7 @@ The API runs on `http://localhost:3001` and the frontend on `http://localhost:51
 cd server && npm test
 ```
 
-The tests cover phone number normalisation, provider detection, and duplicate payments. They use mocked providers and a temporary SQLite database, and never call provider APIs.
+The tests cover phone number normalisation, provider detection, duplicate payments, and forged webhooks. They use mocked providers and a temporary SQLite database, and never call provider APIs.
 
 ---
 
@@ -216,7 +215,9 @@ POST /api/v1/webhooks/airtel
 POST /api/v1/webhooks/zamtel
 ```
 
-These endpoints update the stored payment status and return `200` for any known provider, even if processing fails. They are **not authenticated**, and MTN callbacks are not matched to payments yet. See [Known Limitations](#known-limitations).
+A callback prompts the server to ask the provider for the payment's real status, which it then saves. The status in the callback itself is ignored, and a finished payment is never changed.
+
+The endpoints return `200` for any known provider, even if processing fails, and are limited to 120 requests per minute per IP address. If a callback is missed, checking the payment status also asks the provider.
 
 ### Health Check
 
@@ -323,7 +324,7 @@ MERCHANT_API_SECRET=zps_test_secret_key_change_in_production
 
 This project is not ready for production. At a minimum, it still needs:
 
-1. Webhook verification, and correct matching of MTN callbacks
+1. Webhook authentication, where the provider supports it
 2. Testing against each provider's sandbox, then its live API
 3. Safe handling of provider timeouts, where the outcome of a charge is unknown
 4. Merchant accounts with their own keys, and server-side signature checks
