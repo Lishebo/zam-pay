@@ -44,13 +44,20 @@ const INITIAL_STATE: PaymentState = {
   isLoading: false,
 };
 
+// Reference of a payment whose outcome is not known yet. Until it is, every
+// submit without a typed reference reuses it, so the customer cannot be charged
+// twice. Kept in sessionStorage so that reloading the page does not lose it.
+const UNRESOLVED_KEY = 'zampay-unresolved-reference';
+
+function setUnresolvedReference(reference: string | null) {
+  if (reference) sessionStorage.setItem(UNRESOLVED_KEY, reference);
+  else sessionStorage.removeItem(UNRESOLVED_KEY);
+}
+
 export function usePayment() {
   const [state, setState] = useState<PaymentState>(INITIAL_STATE);
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const pollCountRef = useRef(0);
-  // Generated reference, kept until the outcome is known so that retrying after
-  // a network error or timeout cannot charge the customer twice.
-  const autoReferenceRef = useRef<string | null>(null);
 
   const update = useCallback((partial: Partial<PaymentState>) => {
     setState((prev) => ({ ...prev, ...partial }));
@@ -103,7 +110,8 @@ export function usePayment() {
         stopPolling();
         update({
           stage: 'failed',
-          error: 'Payment timed out. Please check your phone and try again.',
+          error:
+            'We could not confirm this payment yet. Trying again with the same details checks it and will not charge you twice.',
           isLoading: false,
         });
         return;
@@ -115,14 +123,15 @@ export function usePayment() {
           const { status } = result.data;
           if (status === 'SUCCESSFUL') {
             stopPolling();
+            setUnresolvedReference(null);
             update({
               stage: 'success',
               transaction: result.data,
               isLoading: false,
             });
-          } else if (status === 'FAILED' || status === 'CANCELLED') {
+          } else if (status === 'FAILED' || status === 'CANCELLED' || status === 'TIMEOUT') {
             stopPolling();
-            autoReferenceRef.current = null;
+            setUnresolvedReference(null);
             update({
               stage: 'failed',
               transaction: result.data,
@@ -143,16 +152,19 @@ export function usePayment() {
 
     update({ stage: 'processing', isLoading: true, error: null });
 
-    if (!state.reference && !autoReferenceRef.current) {
-      autoReferenceRef.current = `ZP-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    }
-
     try {
+      const unresolved = sessionStorage.getItem(UNRESOLVED_KEY);
+      const externalId =
+        state.reference ||
+        unresolved ||
+        `ZP-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      setUnresolvedReference(externalId);
+
       const request: InitiatePaymentRequest = {
         provider: state.provider,
         amount: parseFloat(state.amount),
         phoneNumber: state.phoneNumber,
-        externalId: state.reference || autoReferenceRef.current!,
+        externalId,
         payerMessage: `Payment of K${state.amount}`,
       };
 
@@ -165,6 +177,8 @@ export function usePayment() {
         });
         startPolling(result.data.transactionId);
       } else {
+        // This attempt charged nothing, so only an earlier payment can be unresolved.
+        if (result.error?.code === 'DUPLICATE_REFERENCE') setUnresolvedReference(unresolved);
         update({
           stage: 'failed',
           error: result.error?.message || 'Failed to initiate payment',
@@ -182,7 +196,6 @@ export function usePayment() {
 
   const reset = useCallback(() => {
     stopPolling();
-    autoReferenceRef.current = null;
     setState(INITIAL_STATE);
   }, [stopPolling]);
 

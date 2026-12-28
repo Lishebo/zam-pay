@@ -4,7 +4,7 @@
 // ============================================
 
 import axios, { AxiosInstance } from 'axios';
-import { PaymentProvider } from './base';
+import { PaymentProvider, isOutcomeUnknown } from './base';
 import {
   CallbackReference,
   PaymentRequest,
@@ -101,29 +101,39 @@ export class AirtelProvider extends PaymentProvider {
       );
 
       const data = response.data;
+      // A reply without a code is not a rejection: the outcome is unknown.
+      const code = data.status?.code;
+      const rejected = code != null && code !== '200';
 
       logger.info('Airtel payment initiated', {
         transactionId,
         phone,
         amount: request.amount,
-        responseStatus: data.status?.code,
+        responseStatus: code,
       });
 
       return {
         providerTransactionId: transactionId,
-        status: data.status?.code === '200' ? 'PENDING' : 'FAILED',
+        status: rejected ? 'FAILED' : 'PENDING',
         rawResponse: data,
-        ...(data.status?.code !== '200' && {
-          errorCode: data.status?.code,
+        ...(rejected && {
+          errorCode: code,
           errorMessage: data.status?.message,
         }),
       };
     } catch (error: any) {
+      const outcomeUnknown = isOutcomeUnknown(error);
       logger.error('Airtel payment initiation failed', {
+        transactionId,
+        outcomeUnknown,
         error: error.response?.data || error.message,
         phone,
         amount: request.amount,
       });
+
+      if (outcomeUnknown) {
+        return { providerTransactionId: transactionId, status: 'PENDING' };
+      }
 
       return {
         providerTransactionId: transactionId,
