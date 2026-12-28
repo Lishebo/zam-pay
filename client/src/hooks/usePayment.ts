@@ -48,6 +48,9 @@ export function usePayment() {
   const [state, setState] = useState<PaymentState>(INITIAL_STATE);
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const pollCountRef = useRef(0);
+  // Generated reference, kept until the outcome is known so that retrying after
+  // a network error or timeout cannot charge the customer twice.
+  const autoReferenceRef = useRef<string | null>(null);
 
   const update = useCallback((partial: Partial<PaymentState>) => {
     setState((prev) => ({ ...prev, ...partial }));
@@ -119,6 +122,7 @@ export function usePayment() {
             });
           } else if (status === 'FAILED' || status === 'CANCELLED') {
             stopPolling();
+            autoReferenceRef.current = null;
             update({
               stage: 'failed',
               transaction: result.data,
@@ -139,12 +143,16 @@ export function usePayment() {
 
     update({ stage: 'processing', isLoading: true, error: null });
 
+    if (!state.reference && !autoReferenceRef.current) {
+      autoReferenceRef.current = `ZP-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+
     try {
       const request: InitiatePaymentRequest = {
         provider: state.provider,
         amount: parseFloat(state.amount),
         phoneNumber: state.phoneNumber,
-        externalId: state.reference || `ZP-${Date.now()}`,
+        externalId: state.reference || autoReferenceRef.current!,
         payerMessage: `Payment of K${state.amount}`,
       };
 
@@ -174,6 +182,7 @@ export function usePayment() {
 
   const reset = useCallback(() => {
     stopPolling();
+    autoReferenceRef.current = null;
     setState(INITIAL_STATE);
   }, [stopPolling]);
 
