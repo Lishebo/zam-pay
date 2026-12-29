@@ -31,7 +31,7 @@ It has a Node.js/Express backend, a React checkout page, and a TypeScript SDK fo
 - **The checkout page waits for an unresolved payment.** It will not send another payment until the earlier one is settled. It forgets the earlier one when the browser tab is closed
 - **A server crash during a charge request** leaves the payment `INITIATED` without a provider ID, so it cannot be looked up
 - **Phone numbers are not checked against the chosen provider**
-- **The SDK does not compile yet.** Its Node.js type definitions are missing, and it is not published to npm
+- **The SDK is not published to npm.** Build it from this repository (see [SDK Usage](#sdk-usage))
 - **The health endpoint returns fixed values** for provider status
 - **`zam-pay-qr.jsx` is a visual mock-up.** Its QR codes are not scannable and its payments are simulated
 
@@ -232,7 +232,13 @@ GET /api/v1/health
 
 ## SDK Usage
 
-The SDK is not published to npm and does not compile yet (see [Known Limitations](#known-limitations)). This is the intended usage:
+The SDK is not published to npm. Build it first:
+
+```bash
+cd sdk && npm install && npm run build
+```
+
+Then install that folder in your own project with `npm install /path/to/zam-pay/sdk`. It needs Node.js 18+ and must run on a server, because it uses your API secret.
 
 ```typescript
 import { ZamPay } from 'zampay-sdk';
