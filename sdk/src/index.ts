@@ -210,7 +210,7 @@ export class ZamPay {
     }
 
     const response = await fetch(url, options);
-    return response.json();
+    return (await response.json()) as ApiResponse<T>;
   }
 
   private sign(payload: string): string {
