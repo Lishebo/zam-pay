@@ -81,7 +81,8 @@ export class PaymentService {
       });
     } catch (error) {
       // Providers only throw before sending the charge (e.g. the access token
-      // request failed). Record it, or repeats would see INITIATED forever.
+      // request failed), so nobody was charged. An unknown outcome is returned
+      // as PENDING instead. Record it, or repeats would see INITIATED forever.
       logger.error('Provider could not start payment', {
         transactionId,
         error: (error as Error).message,

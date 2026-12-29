@@ -2,13 +2,9 @@
 // usePayment Hook — Payment Lifecycle Manager
 // ============================================
 
-import { useState, useRef, useCallback } from 'react';
-import {
-  initiatePayment,
-  checkPaymentStatus,
-  PaymentResponse,
-  InitiatePaymentRequest,
-} from '../api/payments';
+import { useState, useRef, useCallback, useEffect } from 'react';
+import { checkPaymentStatus, PaymentResponse } from '../api/payments';
+import { isFinished, loadUnresolved, saveUnresolved, submitCheckout } from '../api/checkout';
 
 export type PaymentStage =
   | 'select-provider'
@@ -48,9 +44,6 @@ export function usePayment() {
   const [state, setState] = useState<PaymentState>(INITIAL_STATE);
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const pollCountRef = useRef(0);
-  // Generated reference, kept until the outcome is known so that retrying after
-  // a network error or timeout cannot charge the customer twice.
-  const autoReferenceRef = useRef<string | null>(null);
 
   const update = useCallback((partial: Partial<PaymentState>) => {
     setState((prev) => ({ ...prev, ...partial }));
@@ -103,7 +96,8 @@ export function usePayment() {
         stopPolling();
         update({
           stage: 'failed',
-          error: 'Payment timed out. Please check your phone and try again.',
+          error:
+            'We could not confirm this payment yet. Trying again with the same details checks it and will not charge you twice.',
           isLoading: false,
         });
         return;
@@ -112,21 +106,14 @@ export function usePayment() {
       try {
         const result = await checkPaymentStatus(txId);
         if (result.success && result.data) {
-          const { status } = result.data;
-          if (status === 'SUCCESSFUL') {
+          if (isFinished(result.data)) {
             stopPolling();
+            saveUnresolved(null);
+            const successful = result.data.status === 'SUCCESSFUL';
             update({
-              stage: 'success',
+              stage: successful ? 'success' : 'failed',
               transaction: result.data,
-              isLoading: false,
-            });
-          } else if (status === 'FAILED' || status === 'CANCELLED') {
-            stopPolling();
-            autoReferenceRef.current = null;
-            update({
-              stage: 'failed',
-              transaction: result.data,
-              error: result.data.errorMessage || 'Payment was declined',
+              error: successful ? null : result.data.errorMessage || 'Payment was declined',
               isLoading: false,
             });
           }
@@ -138,36 +125,48 @@ export function usePayment() {
     }, 3000);
   }, [stopPolling, update]);
 
+  // After a page reload, go back to the payment that was still being confirmed.
+  useEffect(() => {
+    const unresolved = loadUnresolved();
+    if (unresolved?.transactionId) {
+      const { provider, amount, phoneNumber } = unresolved.request;
+      update({
+        stage: 'processing',
+        provider,
+        amount: String(amount),
+        phoneNumber,
+        reference: unresolved.reference,
+        transactionId: unresolved.transactionId,
+        isLoading: true,
+      });
+      startPolling(unresolved.transactionId);
+    }
+    return stopPolling;
+  }, [startPolling, stopPolling, update]);
+
   const submitPayment = useCallback(async () => {
     if (!state.provider) return;
 
     update({ stage: 'processing', isLoading: true, error: null });
 
-    if (!state.reference && !autoReferenceRef.current) {
-      autoReferenceRef.current = `ZP-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    }
-
     try {
-      const request: InitiatePaymentRequest = {
+      const result = await submitCheckout({
         provider: state.provider,
         amount: parseFloat(state.amount),
         phoneNumber: state.phoneNumber,
-        externalId: state.reference || autoReferenceRef.current!,
-        payerMessage: `Payment of K${state.amount}`,
-      };
+        reference: state.reference,
+      });
 
-      const result = await initiatePayment(request);
-
-      if (result.success && result.data) {
+      if (result.kind === 'started') {
         update({
-          transactionId: result.data.transactionId,
-          transaction: result.data,
+          transactionId: result.payment.transactionId,
+          transaction: result.payment,
         });
-        startPolling(result.data.transactionId);
+        startPolling(result.payment.transactionId);
       } else {
         update({
-          stage: 'failed',
-          error: result.error?.message || 'Failed to initiate payment',
+          stage: result.kind === 'notice' ? 'enter-details' : 'failed',
+          error: result.message,
           isLoading: false,
         });
       }
@@ -182,7 +181,6 @@ export function usePayment() {
 
   const reset = useCallback(() => {
     stopPolling();
-    autoReferenceRef.current = null;
     setState(INITIAL_STATE);
   }, [stopPolling]);
 

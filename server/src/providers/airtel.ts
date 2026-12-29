@@ -4,7 +4,7 @@
 // ============================================
 
 import axios, { AxiosInstance } from 'axios';
-import { PaymentProvider } from './base';
+import { PaymentProvider, isOutcomeUnknown, isRejection, readCode } from './base';
 import {
   CallbackReference,
   PaymentRequest,
@@ -101,29 +101,41 @@ export class AirtelProvider extends PaymentProvider {
       );
 
       const data = response.data;
+      // The code is an HTTP status. Like a reply without one, a server error
+      // is not a rejection: the outcome is unknown.
+      const code = readCode(data.status?.code);
+      const rejected =
+        code !== undefined && code !== '200' && (isNaN(Number(code)) || isRejection(Number(code)));
 
       logger.info('Airtel payment initiated', {
         transactionId,
         phone,
         amount: request.amount,
-        responseStatus: data.status?.code,
+        responseStatus: code,
       });
 
       return {
         providerTransactionId: transactionId,
-        status: data.status?.code === '200' ? 'PENDING' : 'FAILED',
+        status: rejected ? 'FAILED' : 'PENDING',
         rawResponse: data,
-        ...(data.status?.code !== '200' && {
-          errorCode: data.status?.code,
+        ...(rejected && {
+          errorCode: code,
           errorMessage: data.status?.message,
         }),
       };
     } catch (error: any) {
+      const outcomeUnknown = isOutcomeUnknown(error);
       logger.error('Airtel payment initiation failed', {
+        transactionId,
+        outcomeUnknown,
         error: error.response?.data || error.message,
         phone,
         amount: request.amount,
       });
+
+      if (outcomeUnknown) {
+        return { providerTransactionId: transactionId, status: 'PENDING' };
+      }
 
       return {
         providerTransactionId: transactionId,
@@ -158,7 +170,7 @@ export class AirtelProvider extends PaymentProvider {
         status,
         rawResponse: data,
         ...(status === 'FAILED' && {
-          errorCode: data.status?.code,
+          errorCode: readCode(data.status?.code),
           errorMessage: data.status?.message,
         }),
       };

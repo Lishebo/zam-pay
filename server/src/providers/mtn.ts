@@ -4,7 +4,7 @@
 // ============================================
 
 import axios, { AxiosInstance } from 'axios';
-import { PaymentProvider } from './base';
+import { PaymentProvider, isOutcomeUnknown } from './base';
 import {
   CallbackReference,
   PaymentRequest,
@@ -139,11 +139,18 @@ export class MTNProvider extends PaymentProvider {
         status: 'PENDING',
       };
     } catch (error: any) {
+      const outcomeUnknown = isOutcomeUnknown(error);
       logger.error('MTN payment initiation failed', {
+        referenceId,
+        outcomeUnknown,
         error: error.response?.data || error.message,
         phone,
         amount: request.amount,
       });
+
+      if (outcomeUnknown) {
+        return { providerTransactionId: referenceId, status: 'PENDING' };
+      }
 
       return {
         providerTransactionId: referenceId,
