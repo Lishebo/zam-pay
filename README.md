@@ -149,7 +149,7 @@ The API runs on `http://localhost:3001` and the frontend on `http://localhost:51
 cd server && npm test
 ```
 
-The tests cover phone number normalisation, provider detection, duplicate payments, forged webhooks, unknown payment outcomes, and retries on the checkout page. They use mocked providers and a temporary SQLite database, and never call provider APIs.
+The tests cover phone number normalisation, provider detection, duplicate payments, forged webhooks, unknown payment outcomes, retries on the checkout page, and waiting for a payment with the SDK. They use mocked providers and a temporary SQLite database, and never call provider APIs.
 
 ---
 
@@ -263,7 +263,7 @@ console.log(payment.status);        // "PENDING"
 // Check status manually
 const status = await zampay.getStatus(payment.transactionId);
 
-// Or wait for completion (polls every 3s, times out at 5min)
+// Or wait for completion (polls every 3s, gives up after 5min)
 const result = await zampay.waitForCompletion(payment.transactionId, {
   pollInterval: 3000,
   timeout: 300000,
@@ -274,6 +274,8 @@ if (result.status === 'SUCCESSFUL') {
   console.log('Payment confirmed!');
 }
 ```
+
+If `waitForCompletion` gives up, it throws a `ZamPayError` with the code `PAYMENT_UNCONFIRMED`. The payment may still go through, so check it again with `getStatus` and do not charge again under a new reference. A wrong API key or payment ID is reported straight away; network and server errors are retried.
 
 ---
 
