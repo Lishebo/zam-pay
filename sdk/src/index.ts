@@ -85,6 +85,9 @@ interface ApiResponse<T> {
   error?: { code: string; message: string };
 }
 
+// Errors that asking again cannot fix. Anything else may be temporary.
+const PERMANENT_ERRORS = ['UNAUTHORIZED', 'FORBIDDEN', 'NOT_FOUND'];
+
 // ---- SDK Client ----
 
 export class ZamPay {
@@ -146,6 +149,10 @@ export class ZamPay {
 
   /**
    * Poll until payment reaches a terminal state (SUCCESSFUL, FAILED, CANCELLED, TIMEOUT)
+   *
+   * Rejects with PAYMENT_UNCONFIRMED if that takes longer than options.timeout.
+   * The payment may still go through, so check it again with getStatus() and do
+   * not charge the customer again under a new reference.
    */
   async waitForCompletion(
     transactionId: string,
@@ -159,7 +166,13 @@ export class ZamPay {
     return new Promise((resolve, reject) => {
       const poll = async () => {
         if (Date.now() - startTime > timeout) {
-          reject(new ZamPayError('Payment timed out', 'TIMEOUT'));
+          reject(
+            new ZamPayError(
+              `Payment ${transactionId} is not confirmed yet and may still go through. ` +
+                'Check its status again later; do not charge again under a new reference.',
+              'PAYMENT_UNCONFIRMED'
+            )
+          );
           return;
         }
 
@@ -176,7 +189,11 @@ export class ZamPay {
             return;
           }
         } catch (error) {
-          // Network error — keep polling
+          if (error instanceof ZamPayError && PERMANENT_ERRORS.includes(error.code)) {
+            reject(error);
+            return;
+          }
+          // Network or server error — keep polling
         }
 
         setTimeout(poll, pollInterval);
