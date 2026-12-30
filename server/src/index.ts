@@ -5,7 +5,6 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
 import { config } from './config';
 import { logger } from './config/logger';
 import { errorHandler } from './middleware/errorHandler';
@@ -20,15 +19,6 @@ app.use(helmet());
 app.use(cors({ origin: config.corsOrigin, credentials: true }));
 app.use(express.json({ limit: '1mb' }));
 
-// Rate limiting for payment endpoints
-const paymentLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100,
-  message: { success: false, error: { code: 'RATE_LIMIT', message: 'Too many requests' } },
-  standardHeaders: true,
-  legacyHeaders: false,
-});
-
 // Request logging
 app.use((req, _res, next) => {
   if (req.path !== '/api/v1/health') {
@@ -41,7 +31,7 @@ app.use((req, _res, next) => {
 });
 
 // ---- Routes ----
-app.use('/api/v1/payments', paymentLimiter, paymentRoutes);
+app.use('/api/v1/payments', paymentRoutes);
 app.use('/api/v1/webhooks', webhookRoutes);
 app.use('/api/v1/health', healthRoutes);
 

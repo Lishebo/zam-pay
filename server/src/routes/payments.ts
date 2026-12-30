@@ -3,12 +3,34 @@
 // ============================================
 
 import { Router, Request, Response, NextFunction } from 'express';
+import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { paymentService } from '../services/payment.service';
 import { apiKeyAuth } from '../middleware/auth';
 import { logger } from '../config/logger';
 
 const router = Router();
+
+const limitOptions = {
+  message: { success: false, error: { code: 'RATE_LIMIT', message: 'Too many requests' } },
+  standardHeaders: true,
+  legacyHeaders: false,
+};
+
+const initiateLimiter = rateLimit({
+  ...limitOptions,
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 100,
+});
+
+// Counted separately, so waiting for slow payments cannot block new ones.
+// Each waiting payment is checked about 20 times a minute, and a merchant's
+// server uses one address for all its customers.
+const statusLimiter = rateLimit({
+  ...limitOptions,
+  windowMs: 60 * 1000, // 1 minute
+  max: 600,
+});
 
 // Validation schemas
 const initiateSchema = z.object({
@@ -26,6 +48,7 @@ const initiateSchema = z.object({
  */
 router.post(
   '/initiate',
+  initiateLimiter,
   apiKeyAuth,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -61,6 +84,7 @@ router.post(
  */
 router.get(
   '/:txId/status',
+  statusLimiter,
   apiKeyAuth,
   async (req: Request, res: Response, next: NextFunction) => {
     try {

@@ -149,7 +149,7 @@ The API runs on `http://localhost:3001` and the frontend on `http://localhost:51
 cd server && npm test
 ```
 
-The tests cover phone number normalisation, provider detection, duplicate payments, forged webhooks, unknown payment outcomes, retries on the checkout page, and waiting for a payment with the SDK. They use mocked providers and a temporary SQLite database, and never call provider APIs.
+The tests cover phone number normalisation, provider detection, duplicate payments, forged webhooks, unknown payment outcomes, retries on the checkout page, waiting for a payment with the SDK, and rate limits. They use mocked providers and a temporary SQLite database, and never call provider APIs.
 
 ---
 
@@ -209,6 +209,15 @@ GET /api/v1/payments/:transactionId/status
 Returns the same response shape. If the payment is still pending, the server asks the provider for the latest status first.
 
 **Transaction statuses:** `INITIATED` → `PENDING` → `SUCCESSFUL` | `FAILED` | `CANCELLED` | `TIMEOUT`
+
+### Rate Limits
+
+Limits are per IP address and counted separately, so checking payments does not use up the limit for starting them:
+
+- **Starting payments:** 100 requests per 15 minutes
+- **Checking status:** 600 requests per minute, enough for about 30 payments being checked every 3 seconds
+
+Requests over a limit get `429` with the code `RATE_LIMIT`.
 
 ### Webhooks
 
