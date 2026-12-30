@@ -151,6 +151,8 @@ cd server && npm test
 
 The tests cover phone number normalisation, provider detection, duplicate payments, forged webhooks, unknown payment outcomes, retries on the checkout page, waiting for a payment with the SDK, rate limits, and the merchant key check at startup. They use mocked providers and a temporary SQLite database, and never call provider APIs.
 
+GitHub also runs these tests, on Node.js 18 and 24, and builds the server, checkout page and SDK for every pull request and every change to `main`.
+
 ---
 
 ## API Reference
