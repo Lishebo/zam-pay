@@ -25,7 +25,7 @@ It has a Node.js/Express backend, a React checkout page, and a TypeScript SDK fo
 - **Webhooks are not authenticated.** The server does not trust the status in a callback; it asks the provider before updating a payment. Callback handling has only been tested with mocked providers
 - **Request signatures are not checked.** The SDK sends an HMAC signature, but the server does not verify it
 - **One merchant only.** The merchant key comes from environment variables; there are no merchant accounts
-- **The checkout page contains the API key.** Anyone who opens the page can read it, so treat it as a demo
+- **The checkout page contains the API key.** Anyone who opens the page can read it, so treat it as a demo. It uses the demo key, so it does not work with a server that has its own key
 - **Some provider timeouts may never resolve by themselves.** If a charge request times out or its connection drops, the payment stays `PENDING` until a status check or webhook settles it, because the customer may have been charged. It stays `PENDING` if the provider never received the request. Confirm with the provider before charging again under a new reference
 - **Looking up a timed-out Zamtel payment is unconfirmed.** The lookup uses the ID we sent, but Zamtel can reply with a different one, and it has no public documentation to check against. The Airtel lookup also uses our ID and has not been tested against its API
 - **The checkout page waits for an unresolved payment.** It will not send another payment until the earlier one is settled. It forgets the earlier one when the browser tab is closed
@@ -149,7 +149,7 @@ The API runs on `http://localhost:3001` and the frontend on `http://localhost:51
 cd server && npm test
 ```
 
-The tests cover phone number normalisation, provider detection, duplicate payments, forged webhooks, unknown payment outcomes, retries on the checkout page, waiting for a payment with the SDK, and rate limits. They use mocked providers and a temporary SQLite database, and never call provider APIs.
+The tests cover phone number normalisation, provider detection, duplicate payments, forged webhooks, unknown payment outcomes, retries on the checkout page, waiting for a payment with the SDK, rate limits, and the merchant key check at startup. They use mocked providers and a temporary SQLite database, and never call provider APIs.
 
 ---
 
@@ -334,9 +334,19 @@ API_PORT=3001
 CORS_ORIGIN=http://localhost:5173
 
 # Merchant Auth
-MERCHANT_API_KEY=zpk_test_zampaydemo2024
+MERCHANT_API_KEY=zpk_test_zampaydemo2024   # Public demo key, for local use only
 MERCHANT_API_SECRET=zps_test_secret_key_change_in_production
 ```
+
+The demo merchant key is public, so on any server that other people can reach, set `NODE_ENV=production` and a long, random `MERCHANT_API_KEY`. In production the server refuses to start if the key is missing or is the demo key. Without `NODE_ENV=production` it does not check, and accepts the demo key if no other is set.
+
+You can generate a key with:
+
+```bash
+node -e "console.log('zpk_live_' + require('crypto').randomBytes(32).toString('hex'))"
+```
+
+Duplicate protection is tied to the merchant key. After changing the key, a reference used under the old one can be charged again, so settle or stop retrying earlier payments first.
 
 ---
 

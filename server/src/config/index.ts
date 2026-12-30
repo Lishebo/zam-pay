@@ -7,6 +7,19 @@ import path from 'path';
 
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
+// Public: it is in this repository and in the demo checkout page.
+const DEMO_MERCHANT_KEY = 'zpk_test_zampaydemo2024';
+
+function merchantApiKey(): string {
+  const key = process.env.MERCHANT_API_KEY?.trim() || DEMO_MERCHANT_KEY;
+  if (process.env.NODE_ENV === 'production' && key === DEMO_MERCHANT_KEY) {
+    throw new Error(
+      'MERCHANT_API_KEY is missing or is the public demo key. Set a long, random key of your own before running in production.'
+    );
+  }
+  return key;
+}
+
 export const config = {
   port: parseInt(process.env.API_PORT || '3001', 10),
   corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:5173',
@@ -37,7 +50,7 @@ export const config = {
   },
 
   merchant: {
-    apiKey: process.env.MERCHANT_API_KEY || 'zpk_test_zampaydemo2024',
+    apiKey: merchantApiKey(),
     apiSecret: process.env.MERCHANT_API_SECRET || 'zps_test_secret',
   },
 
