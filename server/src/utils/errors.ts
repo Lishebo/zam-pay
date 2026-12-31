@@ -9,3 +9,17 @@ export class DuplicateReferenceError extends Error {
     this.name = 'DuplicateReferenceError';
   }
 }
+
+/**
+ * A payment link that cannot be used, for a reason the caller can be told.
+ */
+export class CheckoutError extends Error {
+  constructor(
+    public readonly code: string,
+    message: string,
+    public readonly httpStatus: number
+  ) {
+    super(message);
+    this.name = 'CheckoutError';
+  }
+}

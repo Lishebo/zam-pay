@@ -9,6 +9,7 @@ import { config } from './config';
 import { logger } from './config/logger';
 import { errorHandler } from './middleware/errorHandler';
 import paymentRoutes from './routes/payments';
+import { customerCheckoutRoutes, merchantCheckoutRoutes } from './routes/checkouts';
 import webhookRoutes from './routes/webhooks';
 import healthRoutes from './routes/health';
 
@@ -32,6 +33,8 @@ app.use((req, _res, next) => {
 
 // ---- Routes ----
 app.use('/api/v1/payments', paymentRoutes);
+app.use('/api/v1/checkouts', merchantCheckoutRoutes);
+app.use('/api/v1/checkout', customerCheckoutRoutes);
 app.use('/api/v1/webhooks', webhookRoutes);
 app.use('/api/v1/health', healthRoutes);
 
@@ -44,6 +47,7 @@ app.get('/', (_req, res) => {
     endpoints: {
       initiate: 'POST /api/v1/payments/initiate',
       status: 'GET /api/v1/payments/:txId/status',
+      createCheckout: 'POST /api/v1/checkouts',
       webhooks: 'POST /api/v1/webhooks/:provider',
       health: 'GET /api/v1/health',
     },

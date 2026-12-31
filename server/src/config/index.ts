@@ -24,6 +24,9 @@ export const config = {
   port: parseInt(process.env.API_PORT || '3001', 10),
   corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:5173',
 
+  // Where the checkout page is hosted, for the links given to customers
+  checkoutUrl: (process.env.CHECKOUT_URL || process.env.CORS_ORIGIN || 'http://localhost:5173').replace(/\/$/, ''),
+
   mtn: {
     subscriptionKey: process.env.MTN_SUBSCRIPTION_KEY || '',
     apiUserId: process.env.MTN_API_USER_ID || '',

@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { logger } from '../config/logger';
 import { ZodError } from 'zod';
-import { DuplicateReferenceError } from '../utils/errors';
+import { CheckoutError, DuplicateReferenceError } from '../utils/errors';
 
 export function errorHandler(
   err: Error,
@@ -25,6 +25,14 @@ export function errorHandler(
           message: e.message,
         })),
       },
+    });
+    return;
+  }
+
+  if (err instanceof CheckoutError) {
+    res.status(err.httpStatus).json({
+      success: false,
+      error: { code: err.code, message: err.message },
     });
     return;
   }

@@ -21,6 +21,8 @@ model Transaction {
   errorCode           String?
   errorMessage        String?
   merchantApiKey      String   @default("zpk_test_zampaydemo2024")
+  checkoutSessionId   String?  // Set when the customer paid through a payment link
+  checkoutSession     CheckoutSession? @relation(fields: [checkoutSessionId], references: [id])
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
   completedAt         DateTime?
@@ -31,4 +33,21 @@ model Transaction {
   @@index([status])
   @@index([externalId])
   @@index([merchantApiKey, createdAt])
+  @@index([checkoutSessionId])
+}
+
+// A payment link. The amount is set by the merchant's server, so the customer
+// cannot change it. Each attempt to pay is a Transaction.
+model CheckoutSession {
+  id             String        @id @default(uuid())
+  token          String        @unique // The secret part of the link
+  merchantApiKey String
+  reference      String        // Merchant's reference
+  amount         Float
+  description    String?
+  expiresAt      DateTime      // No new attempts after this
+  createdAt      DateTime      @default(now())
+  transactions   Transaction[]
+
+  @@unique([merchantApiKey, reference])
 }

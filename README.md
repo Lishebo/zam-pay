@@ -14,6 +14,7 @@ It has a Node.js/Express backend, a React checkout page, and a TypeScript SDK fo
 - **Single payment API** — One request format for all three providers; the caller chooses the provider
 - **USSD push payments** — Asks the provider to prompt the customer, who confirms with their PIN
 - **Duplicate protection** — Each merchant reference can be charged only once, enforced by a database constraint
+- **Payment links (API only)** — Your server creates a link for one payment with a fixed amount. The checkout page does not open these links yet
 - **Status tracking** — Payment status is stored and refreshed from the provider when you request it
 - **Checkout page** — A React demo with provider selection, amount entry, confirmation, status polling, and a receipt
 - **Basic API protection** — API key check, rate limiting on payment endpoints, Zod input validation, Helmet headers
@@ -131,6 +132,8 @@ npx prisma db push
 
 If you already have a database from an earlier version, Prisma will ask you to add `--accept-data-loss` because of the new unique constraint on merchant and reference. Back up first. The command fails if the table already contains duplicate references, so resolve those before retrying.
 
+Run `npx prisma db push` again after updating ZamPay, because the server needs the current tables.
+
 ### 4. Start the gateway
 
 ```bash
@@ -149,7 +152,7 @@ The API runs on `http://localhost:3001` and the frontend on `http://localhost:51
 cd server && npm test
 ```
 
-The tests cover phone number normalisation, provider detection, duplicate payments, forged webhooks, unknown payment outcomes, retries on the checkout page, waiting for a payment with the SDK, rate limits, and the merchant key check at startup. They use mocked providers and a temporary SQLite database, and never call provider APIs.
+The tests cover phone number normalisation, provider detection, duplicate payments, forged webhooks, unknown payment outcomes, retries on the checkout page, waiting for a payment with the SDK, rate limits, the merchant key check at startup, and payment links. They use mocked providers and a temporary SQLite database, and never call provider APIs.
 
 GitHub also runs these tests, on Node.js 18 and 24, and builds the server, checkout page and SDK for every pull request and every change to `main`.
 
@@ -157,7 +160,7 @@ GitHub also runs these tests, on Node.js 18 and 24, and builds the server, check
 
 ## API Reference
 
-All payment endpoints require the `X-API-Key` header.
+All endpoints that start or check payments require the `X-API-Key` header, except the two [payment link](#payment-links) endpoints for customers.
 
 ### Initiate Payment
 
@@ -212,12 +215,55 @@ Returns the same response shape. If the payment is still pending, the server ask
 
 **Transaction statuses:** `INITIATED` → `PENDING` → `SUCCESSFUL` | `FAILED` | `CANCELLED` | `TIMEOUT`
 
+### Payment Links
+
+A payment link lets a customer pay without your API key reaching their browser. **The checkout page does not open these links yet**, so for now only the API is available.
+
+**From your server**, with the `X-API-Key` header:
+
+```
+POST /api/v1/checkouts
+GET  /api/v1/checkouts/:checkoutId
+```
+
+```json
+{
+  "amount": 150.00,
+  "reference": "INV-001",
+  "description": "Two bags of maize"
+}
+```
+
+Both return the checkout, including its `checkoutId`, `status` and the `url` to send to the customer. `description` is optional. Confirm that the status is `PAID` from your server before delivering anything; do not rely on what the customer's browser shows.
+
+| Status | Meaning |
+|---|---|
+| `OPEN` | Waiting for the customer to pay, or to try again after a failed attempt |
+| `PENDING` | A payment was started and may still go through |
+| `PAID` | Paid |
+| `FAILED` | All 5 attempts failed. Create a checkout with a new reference |
+| `EXPIRED` | Not paid within 30 minutes |
+
+- Repeating a request with the same details returns the same link, and renews it for 30 minutes if it has expired
+- Reusing a reference with a different amount or description, or one already used for a payment without a link, returns `409` with the code `DUPLICATE_REFERENCE`
+- A link never charges again while a payment might still go through. The customer can only retry once the provider confirms that the last attempt failed, was cancelled, or timed out
+- Retries appear as separate payments, with `-try2`, `-try3` and so on added to your reference
+
+**From the customer's browser**, with the token after the `#` in the link sent as the `X-Checkout-Token` header:
+
+```
+GET  /api/v1/checkout
+POST /api/v1/checkout/pay      { "provider": "mtn", "phoneNumber": "0961234567" }
+```
+
+Anyone who has the link can see the amount, reference and description, and can send up to 5 payment prompts.
+
 ### Rate Limits
 
 Limits are per IP address and counted separately, so checking payments does not use up the limit for starting them:
 
-- **Starting payments:** 100 requests per 15 minutes
-- **Checking status:** 600 requests per minute, enough for about 30 payments being checked every 3 seconds
+- **Starting payments:** 100 requests per 15 minutes. Creating payment links and paying through them each have a separate limit of the same size
+- **Checking status:** 600 requests per minute for each kind of check, enough for about 30 payments being checked every 3 seconds
 
 Requests over a limit get `429` with the code `RATE_LIMIT`.
 
@@ -334,6 +380,7 @@ ZAMTEL_SIMULATE=true         # Set to false when you have real credentials
 DATABASE_URL=file:./dev.db   # SQLite
 API_PORT=3001
 CORS_ORIGIN=http://localhost:5173
+CHECKOUT_URL=http://localhost:5173   # Where the checkout page is hosted, used in payment links
 
 # Merchant Auth
 MERCHANT_API_KEY=zpk_test_zampaydemo2024   # Public demo key, for local use only

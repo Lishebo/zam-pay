@@ -30,7 +30,8 @@ export class PaymentService {
    */
   async initiatePayment(
     request: PaymentRequest,
-    merchantApiKey: string
+    merchantApiKey: string,
+    checkoutSessionId?: string
   ): Promise<PaymentResponse> {
     // Normalize phone & auto-detect provider if set to 'auto'
     const phone = normalizePhone(request.phoneNumber);
@@ -53,6 +54,7 @@ export class PaymentService {
           externalId: request.externalId,
           payerMessage: request.payerMessage,
           merchantApiKey,
+          checkoutSessionId,
           status: 'INITIATED',
         },
       });
