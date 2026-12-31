@@ -28,6 +28,10 @@
 //     timeout: 300000,          // 5 minutes
 //   });
 //
+//   // Or let the customer pay through a link, and wait for the result
+//   const checkout = await zampay.createCheckout({ amount: 150.00, reference: 'INV-002' });
+//   const paid = await zampay.waitForCheckout(checkout.checkoutId);
+//
 
 import crypto from 'crypto';
 
@@ -73,10 +77,35 @@ export interface PaymentResponse {
   errorMessage?: string;
 }
 
-export interface WaitOptions {
+export type CheckoutStatus =
+  | 'OPEN'      // Waiting for the customer to pay, or to try again
+  | 'PENDING'   // A payment was started and may still go through
+  | 'PAID'
+  | 'FAILED'    // Every allowed attempt failed
+  | 'EXPIRED';  // Not paid in time
+
+export interface CheckoutRequest {
+  amount: number;
+  reference: string;
+  description?: string;
+}
+
+export interface Checkout {
+  checkoutId: string;
+  url: string;  // Private: anyone who has it can open the payment link
+  status: CheckoutStatus;
+  amount: number;
+  currency: string;
+  reference: string;
+  description?: string;
+  expiresAt: string;
+  payment?: PaymentResponse;
+}
+
+export interface WaitOptions<S = TransactionStatus> {
   pollInterval?: number;  // Default: 3000ms
-  timeout?: number;       // Default: 300000ms (5 min)
-  onStatusChange?: (status: TransactionStatus) => void;
+  timeout?: number;       // Default: 300000ms (5 min), or 35 min for a checkout
+  onStatusChange?: (status: S) => void;
 }
 
 interface ApiResponse<T> {
@@ -158,33 +187,102 @@ export class ZamPay {
     transactionId: string,
     options: WaitOptions = {}
   ): Promise<PaymentResponse> {
+    return this.poll(
+      () => this.getStatus(transactionId),
+      ['SUCCESSFUL', 'FAILED', 'CANCELLED', 'TIMEOUT'],
+      `Payment ${transactionId} is not confirmed yet and may still go through. ` +
+        'Check its status again later; do not charge again under a new reference.',
+      { ...options, timeout: options.timeout || 300000 }
+    );
+  }
+
+  /**
+   * Create a payment link. Send the customer to the returned url.
+   *
+   * Safe to repeat with the same details, for example after a network error: the
+   * same link comes back, and it is renewed if it had expired.
+   */
+  async createCheckout(request: CheckoutRequest): Promise<Checkout> {
+    const result = await this.request<Checkout>('POST', '/api/v1/checkouts', request);
+
+    if (!result.success || !result.data) {
+      throw new ZamPayError(
+        result.error?.message || 'Creating the checkout failed',
+        result.error?.code || 'UNKNOWN'
+      );
+    }
+
+    return result.data;
+  }
+
+  /**
+   * Check whether a payment link has been paid
+   */
+  async getCheckout(checkoutId: string): Promise<Checkout> {
+    const result = await this.request<Checkout>(
+      'GET',
+      `/api/v1/checkouts/${encodeURIComponent(checkoutId)}`
+    );
+
+    if (!result.success || !result.data) {
+      throw new ZamPayError(
+        result.error?.message || 'Checkout status check failed',
+        result.error?.code || 'UNKNOWN'
+      );
+    }
+
+    return result.data;
+  }
+
+  /**
+   * Poll until a payment link is PAID, FAILED or EXPIRED. A failed attempt does
+   * not end the wait, because the customer can try again.
+   *
+   * Rejects with PAYMENT_UNCONFIRMED if that takes longer than options.timeout,
+   * which defaults to 35 minutes because a link takes payments for 30.
+   */
+  async waitForCheckout(
+    checkoutId: string,
+    options: WaitOptions<CheckoutStatus> = {}
+  ): Promise<Checkout> {
+    return this.poll(
+      () => this.getCheckout(checkoutId),
+      ['PAID', 'FAILED', 'EXPIRED'],
+      `Checkout ${checkoutId} is not settled yet and may still be paid. ` +
+        'Check it again later; do not charge again under a new reference.',
+      { ...options, timeout: options.timeout || 2100000 }
+    );
+  }
+
+  // ---- Internal ----
+
+  /** Ask repeatedly until the status is one of finalStatuses */
+  private poll<T extends { status: string }>(
+    check: () => Promise<T>,
+    finalStatuses: T['status'][],
+    unconfirmedMessage: string,
+    options: WaitOptions<T['status']> & { timeout: number }
+  ): Promise<T> {
     const pollInterval = options.pollInterval || 3000;
-    const timeout = options.timeout || 300000;
     const startTime = Date.now();
-    let lastStatus: TransactionStatus | null = null;
+    let lastStatus: T['status'] | null = null;
 
     return new Promise((resolve, reject) => {
       const poll = async () => {
-        if (Date.now() - startTime > timeout) {
-          reject(
-            new ZamPayError(
-              `Payment ${transactionId} is not confirmed yet and may still go through. ` +
-                'Check its status again later; do not charge again under a new reference.',
-              'PAYMENT_UNCONFIRMED'
-            )
-          );
+        if (Date.now() - startTime > options.timeout) {
+          reject(new ZamPayError(unconfirmedMessage, 'PAYMENT_UNCONFIRMED'));
           return;
         }
 
         try {
-          const result = await this.getStatus(transactionId);
+          const result = await check();
 
           if (result.status !== lastStatus) {
             lastStatus = result.status;
             options.onStatusChange?.(result.status);
           }
 
-          if (['SUCCESSFUL', 'FAILED', 'CANCELLED', 'TIMEOUT'].includes(result.status)) {
+          if (finalStatuses.includes(result.status)) {
             resolve(result);
             return;
           }
@@ -202,8 +300,6 @@ export class ZamPay {
       poll();
     });
   }
-
-  // ---- Internal ----
 
   private async request<T>(
     method: string,
