@@ -152,7 +152,7 @@ The API runs on `http://localhost:3001` and the frontend on `http://localhost:51
 cd server && npm test
 ```
 
-The tests cover phone number normalisation, provider detection, duplicate payments, forged webhooks, unknown payment outcomes, retries on the checkout page, waiting for a payment with the SDK, rate limits, the merchant key check at startup, and payment links. They use mocked providers and a temporary SQLite database, and never call provider APIs.
+The tests cover phone number normalisation, provider detection, duplicate payments, forged webhooks, unknown payment outcomes, retries on the checkout page, waiting for payments and using payment links with the SDK, rate limits, the merchant key check at startup, and payment links. They use mocked providers and a temporary SQLite database, and never call provider APIs.
 
 GitHub also runs these tests, on Node.js 18 and 24, and builds the server, checkout page and SDK for every pull request and every change to `main`.
 
@@ -217,7 +217,7 @@ Returns the same response shape. If the payment is still pending, the server ask
 
 ### Payment Links
 
-A payment link lets a customer pay without your API key reaching their browser. **The checkout page does not open these links yet**, so for now only the API is available.
+A payment link lets a customer pay without your API key reaching their browser. **The checkout page does not open these links yet**, so for now only the API and the [SDK](#payment-links-with-the-sdk) support them.
 
 **From your server**, with the `X-API-Key` header:
 
@@ -333,6 +333,31 @@ if (result.status === 'SUCCESSFUL') {
 ```
 
 If `waitForCompletion` gives up, it throws a `ZamPayError` with the code `PAYMENT_UNCONFIRMED`. The payment may still go through, so check it again with `getStatus` and do not charge again under a new reference. A wrong API key or payment ID is reported straight away; network and server errors are retried.
+
+### Payment links with the SDK
+
+The checkout page does not open these links yet (see [Payment Links](#payment-links)).
+
+```typescript
+// Create the link and send the customer to checkout.url
+const checkout = await zampay.createCheckout({
+  amount: 150.00,
+  reference: 'INV-002',
+  description: 'Two bags of maize',
+});
+
+// Check it once
+const current = await zampay.getCheckout(checkout.checkoutId);
+
+// Or wait for the result (polls every 3s, gives up after 35min)
+const outcome = await zampay.waitForCheckout(checkout.checkoutId);
+
+if (outcome.status === 'PAID') {
+  console.log('Payment confirmed!');
+}
+```
+
+`waitForCheckout` returns when the link is `PAID`, `FAILED` or `EXPIRED`, and keeps waiting after a failed attempt because the customer can try again. If it gives up, it throws `PAYMENT_UNCONFIRMED`, as above. The wait is lost if your server restarts, so save `checkoutId` with the order and check it again with `getCheckout`.
 
 ---
 
